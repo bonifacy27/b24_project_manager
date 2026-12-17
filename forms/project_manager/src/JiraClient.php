@@ -13,6 +13,14 @@ final class JiraClient
     private array $diagnostics = [];
     private ?string $requestTypeFieldId = null;
 
+    public function checkProject(string $key): void
+    {
+        $project = $this->request('GET', '/rest/api/2/project/' . rawurlencode($key));
+        if (($project['key'] ?? '') !== $key) {
+            throw new \InvalidArgumentException('Проверьте актуальный ключ проекта Jira.');
+        }
+    }
+
     public function __construct(private readonly array $config)
     {
         if (!empty($this->config['credentials_error'])) {

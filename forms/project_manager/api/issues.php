@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use ProjectManager\JiraClient;
+use ProjectManager\JiraProjects;
 
 define('STOP_STATISTICS', true);
 define('NO_KEEP_STATISTIC', true);
@@ -38,26 +39,59 @@ if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'POST', 'PATCH'], true)) {
 
 $config = require dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/JiraClient.php';
+require_once dirname(__DIR__) . '/src/JiraProjects.php';
 require_once dirname(__DIR__) . '/src/IssueMetadataStore.php';
 
 $project = strtolower((string) ($_GET['project'] ?? 'all'));
-if (!in_array($project, ['all', 'ods', 'ssis', 'ditsd'], true)) {
-    http_response_code(422);
-    echo json_encode(['error' => 'Неизвестный проект.'], JSON_UNESCAPED_UNICODE);
-    exit;
-}
-
 $client = null;
 try {
     $currentUserId = isset($USER) && is_object($USER) && method_exists($USER, 'GetID') ? (int) $USER->GetID() : 0;
     if ($currentUserId < 1) {
         throw new RuntimeException('Не удалось определить пользователя Битрикс24.');
     }
+    $catalog = JiraProjects::active($currentUserId);
+    if ($project !== 'all' && !isset($catalog[$project])) {
+        throw new InvalidArgumentException('Неизвестный проект.');
+    }
     $metadataStore = new ProjectManager\IssueMetadataStore($currentUserId);
     if ($_SERVER['REQUEST_METHOD'] === 'PATCH') {
         $input = json_decode((string) file_get_contents('php://input'), true, 512, JSON_THROW_ON_ERROR);
         if (function_exists('bitrix_sessid') && !hash_equals((string) bitrix_sessid(), (string) ($input['sessid'] ?? ''))) {
             throw new InvalidArgumentException('Сессия истекла. Обновите страницу.');
+        }
+        $action = $input['action'] ?? '';
+        if (in_array($action, ['addJiraProject', 'removeJiraProject', 'resetJiraProjects'], true)) {
+            if (!function_exists('bitrix_sessid')) {
+                throw new RuntimeException('Не удалось проверить сессию.', 403);
+            }
+            if ($action === 'resetJiraProjects') {
+                JiraProjects::resetPersonal($currentUserId);
+                echo '{"ok":true}';
+                exit;
+            }
+            $ownerId = $currentUserId;
+            if (($input['scope'] ?? 'personal') === 'default') {
+                if (!$USER->IsAdmin()) {
+                    throw new RuntimeException('Менять список по умолчанию может только администратор.', 403);
+                }
+                $ownerId = null;
+                $catalog = JiraProjects::active();
+            }
+            $key = JiraProjects::normalize((string) ($input['key'] ?? ''));
+            $id = strtolower($key);
+            if ($action === 'addJiraProject') {
+                if (isset($catalog[$id])) {
+                    throw new InvalidArgumentException('Этот проект уже подключён.');
+                }
+                $client = new JiraClient($config['jira']);
+                $client->checkProject($key);
+                $catalog[$id] = ['key' => $key];
+            } else {
+                unset($catalog[$id]);
+            }
+            JiraProjects::save($catalog, $ownerId);
+            echo '{"ok":true}';
+            exit;
         }
         if (($input['action'] ?? '') === 'saveProject') {
             $savedProject = $metadataStore->saveProject(
@@ -155,7 +189,7 @@ try {
         $componentId = trim((string) ($input['componentId'] ?? ''));
         $fixVersionId = trim((string) ($input['fixVersionId'] ?? ''));
         $plan = strtolower((string) ($input['plan'] ?? 'later'));
-        if (!isset($config['jira']['projects'][$project]) || !in_array($plan, ['week', 'next', 'later'], true)) {
+        if (!isset($catalog[$project]) || !in_array($plan, ['week', 'next', 'later'], true)) {
             throw new InvalidArgumentException('Неверно указан проект или план.');
         }
         if ($summary === '' || mb_strlen($summary) > 255 || mb_strlen($description) > 10000) {
@@ -171,7 +205,7 @@ try {
             'next' => $due->modify('+' . ($daysUntilSunday + 7) . ' days')->format('Y-m-d'),
             default => null,
         };
-        $settings = $config['jira']['projects'][$project];
+        $settings = $catalog[$project];
         if (!empty($settings['read_only'])) {
             throw new InvalidArgumentException('Создание заявок для этого проекта не поддерживается.');
         }
@@ -210,7 +244,7 @@ try {
         echo json_encode(['issue' => $issue], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         exit;
     }
-    $projects = $project === 'all' ? ['ods', 'ssis', 'ditsd'] : [$project];
+    $projects = $project === 'all' ? array_keys($catalog) : [$project];
     $issues = [];
     $totals = [];
     $creationOptions = [];
@@ -229,12 +263,13 @@ try {
         }
         $metadata = $metadataStore->all();
         $issueKeys = array_keys(array_filter($metadata, static fn (array $entry): bool =>
-            $entry['completedWeek'] === $reportWeek && preg_match('/^[A-Z][A-Z0-9_]+-\d+$/', $entry['issueKey'])
+            $entry['completedWeek'] === $reportWeek
+            && in_array(strtolower(explode('-', $entry['issueKey'])[0]), $projects, true) && preg_match('/^[A-Z][A-Z0-9_]+-\d+$/', $entry['issueKey'])
         ));
         foreach (array_chunk($issueKeys, 100) as $keyChunk) {
             $jql = sprintf(
                 'project in (%s) AND assignee = %s AND key in (%s)',
-                implode(', ', array_map('strtoupper', $projects)), $jiraAssignee, implode(', ', $keyChunk)
+                implode(', ', array_map(static fn ($id) => '"' . strtoupper($id) . '"', $projects)), $jiraAssignee, implode(', ', $keyChunk)
             );
             $result = $client->search($jql);
             foreach ($result['issues'] as $issue) {
@@ -253,9 +288,9 @@ try {
         }
         $monthStart = new DateTimeImmutable($reportMonth . '-01');
         $monthEnd = $monthStart->modify('+1 month');
-        foreach (array_keys($config['jira']['projects']) as $projectKey) {
+        foreach ($projects as $projectKey) {
             $jql = sprintf(
-                'project = %s AND assignee = %s AND resolved >= "%s" AND resolved < "%s" ORDER BY resolved DESC',
+                'project = "%s" AND assignee = %s AND resolved >= "%s" AND resolved < "%s" ORDER BY resolved DESC',
                 strtoupper($projectKey), $jiraAssignee, $monthStart->format('Y-m-d'), $monthEnd->format('Y-m-d')
             );
             $result = $client->search($jql);
@@ -278,11 +313,11 @@ try {
     }
 
     foreach ($projects as $projectKey) {
-        $jql = sprintf($config['jira']['jql'][$projectKey], $jiraAssignee);
+        $jql = sprintf(JiraProjects::jql($catalog[$projectKey]['key']), $jiraAssignee);
         $result = $client->search($jql);
         $issues = [...$issues, ...$result['issues']];
         $totals[$projectKey] = $result['total'];
-        $settings = $config['jira']['projects'][$projectKey];
+        $settings = $catalog[$projectKey];
         if (($settings['required_create_fields'] ?? []) !== []) {
             $creationOptions[$projectKey] = $client->getCreateOptions($settings['key']) + [
                 'requiredFields' => $settings['required_create_fields'],

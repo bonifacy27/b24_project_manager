@@ -220,7 +220,7 @@ function renderCreateFields() {
 }
 
 function issueCard(issue) {
-  const project = issue.project === 'ssis' ? 'ssis' : 'ods';
+  const project = escapeHtml(issue.project);
   const avatar = issue.assignee?.avatar
     ? `<img src="${escapeHtml(issue.assignee.avatar)}" alt="">`
     : escapeHtml(initials(issue.assignee?.name));
@@ -335,10 +335,13 @@ function findIssue(key) {
 }
 
 function updateSummary(totals = {}) {
-  ['ods', 'ssis', 'ditsd'].forEach(project => {
-    document.querySelector(`[data-project="${project}"] b`).textContent = totals[project] ?? state.issues.filter(i => i.project === project).length;
+  let total = 0;
+  document.querySelectorAll('.project-tabs [data-project]:not([data-project="all"])').forEach(tab => {
+    const project = tab.dataset.project;
+    const count = totals[project] ?? state.issues.filter(i => !i.projectOnly && i.project === project).length;
+    tab.querySelector('b').textContent = count;
+    total += Number(count);
   });
-  const total = Object.values(totals).reduce((sum, value) => sum + Number(value), 0) || state.issues.length;
   document.querySelector('[data-project="all"] b').textContent = total;
   document.querySelector('#activeTotal').textContent = total;
   document.querySelector('#weekTotal').textContent = state.issues.filter(issue => targetColumn(issue) === 'week').length;
@@ -486,6 +489,58 @@ async function saveMetadata(values) {
   updateSummary(); render();
 }
 
+const jiraDialog = document.querySelector('#jiraDialog');
+if (jiraDialog) {
+  const addForm = jiraDialog.querySelector('form');
+  const errorBox = jiraDialog.querySelector('[role="alert"]');
+  const scopeSelect = jiraDialog.querySelector('#jiraScope');
+  const currentScope = () => scopeSelect?.value || 'personal';
+  scopeSelect?.addEventListener('change', () => {
+    jiraDialog.querySelectorAll('[data-scope]').forEach(section => {
+      section.hidden = section.dataset.scope !== currentScope();
+    });
+    errorBox.hidden = true;
+    addForm.reset();
+  });
+  jiraDialog.querySelector('#resetJira')?.addEventListener('click', () => {
+    if (window.confirm('Удалить личный список и использовать проекты по умолчанию?')) {
+      changeProject('resetJiraProjects');
+    }
+  });
+  async function changeProject(action, key) {
+    const controls = jiraDialog.querySelectorAll('button, input, select');
+    controls.forEach(control => { control.disabled = true; });
+    errorBox.hidden = true;
+    try {
+      const response = await fetch(apiUrl, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, key, scope: currentScope(), sessid: metadataForm.elements.sessid.value })
+      });
+      const data = await readApiResponse(response);
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Не удалось изменить список проектов.');
+      window.location.reload();
+    } catch (error) {
+      errorBox.textContent = error.message;
+      errorBox.hidden = false;
+      controls.forEach(control => { control.disabled = false; });
+    }
+  }
+  document.querySelector('#manageJira').addEventListener('click', () => jiraDialog.showModal());
+  jiraDialog.querySelector('.modal-close').addEventListener('click', () => jiraDialog.close());
+  addForm.addEventListener('submit', event => {
+    event.preventDefault();
+    changeProject('addJiraProject', addForm.elements.key.value);
+  });
+  jiraDialog.querySelectorAll('[data-remove]').forEach(button => button.addEventListener('click', () => {
+    const key = button.dataset.remove;
+    const target = currentScope() === 'default' ? 'из списка по умолчанию' : 'из моего списка';
+    if (window.confirm(`Убрать ${key} ${target}?`)) changeProject('removeJiraProject', key);
+  }));
+}
+
+if (!form.elements.project.options.length) {
+  document.querySelectorAll('#createBtn, .add-card').forEach(button => { button.disabled = true; });
+}
 document.querySelector('#createBtn').addEventListener('click', openModal);
 document.querySelectorAll('.add-card').forEach(button => button.addEventListener('click', openModal));
 document.querySelectorAll('.add-project').forEach(button => button.addEventListener('click', () => {

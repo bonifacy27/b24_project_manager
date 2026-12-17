@@ -51,3 +51,13 @@
 /* Full/compact issue card view */
 .compact-description{display:none}
 .card-view-switch{display:flex;padding:3px;border:1px solid #e1e4eb;border-radius:8px;background:#fff}.card-view-switch button{height:28px;padding:0 9px;border:0;border-radius:5px;background:transparent;color:#7c8497;font:600 10px Arial,Helvetica,sans-serif;cursor:pointer}.card-view-switch button.active{background:#eef1f8;color:#3f58d6}.compact-cards .task-card:not(.project-card){min-height:0;padding:9px 10px}.compact-cards .task-card:not(.project-card) .card-top{gap:5px;margin:0}.compact-cards .task-card:not(.project-card) .card-top .key{margin-right:auto}.compact-cards .task-card:not(.project-card)>h3{display:none}.compact-cards .task-card:not(.project-card) .compact-description{display:-webkit-box;margin:6px 0 0;overflow:hidden;color:#4e586c;font-size:10px;line-height:1.35;-webkit-box-orient:vertical;-webkit-line-clamp:2}.compact-cards .task-card:not(.project-card) .issue-created,.compact-cards .task-card:not(.project-card) .jira-description-preview,.compact-cards .task-card:not(.project-card) .card-projects,.compact-cards .task-card:not(.project-card) .card-links,.compact-cards .task-card:not(.project-card) .issue-tags,.compact-cards .task-card:not(.project-card) .note-counts,.compact-cards .task-card:not(.project-card) .card-meta{display:none}.compact-cards .cards{gap:5px}@media(max-width:720px){.card-view-switch button{padding:0 7px}}
+
+.project-manager .toolbar,.project-manager .project-tabs,.project-manager .heading-actions{flex-wrap:wrap}
+.project-tabs button{white-space:nowrap}
+.project-dot{background:#7183a3}
+#jiraDialog{width:min(440px,90vw);border:0;border-radius:16px;padding:24px;color:#263147;font:14px/1.5 Arial,sans-serif}
+#jiraDialog::backdrop{background:#18223c66}
+#jiraDialog h2{margin:0}
+#jiraDialog .jira-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #e1e4eb;overflow-wrap:anywhere}
+#jiraDialog input{flex:1;min-width:0;padding:10px;border:1px solid #ccd4e0;border-radius:8px}
+#jiraDialog [role=alert]{color:#ad2338}
