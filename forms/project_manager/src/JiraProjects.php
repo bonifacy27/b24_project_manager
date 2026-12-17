@@ -22,10 +22,18 @@ final class JiraProjects
         return $key;
     }
 
-    public static function active(): array
+    public static function personalKeys(int $userId): ?array
+    {
+        return \CUserOptions::GetOption(self::MODULE, self::OPTION, null, $userId);
+    }
+
+    public static function active(?int $userId = null): array
     {
         $stored = class_exists(Option::class) ? Option::get(self::MODULE, self::OPTION, '', false) : '';
         $keys = $stored === '' ? self::DEFAULTS : json_decode($stored, true, 512, JSON_THROW_ON_ERROR);
+        if ($userId !== null) {
+            $keys = self::personalKeys($userId) ?? $keys;
+        }
         $projects = [];
         foreach ($keys as $key) {
             $key = self::normalize($key);
@@ -38,9 +46,18 @@ final class JiraProjects
         return $projects;
     }
 
-    public static function save(array $projects): void
+    public static function save(array $projects, ?int $userId = null): void
     {
+        if ($userId !== null) {
+            \CUserOptions::SetOption(self::MODULE, self::OPTION, array_column($projects, 'key'), false, $userId);
+            return;
+        }
         Option::set(self::MODULE, self::OPTION, json_encode(array_column($projects, 'key'), JSON_THROW_ON_ERROR));
+    }
+
+    public static function resetPersonal(int $userId): void
+    {
+        \CUserOptions::DeleteOption(self::MODULE, self::OPTION, false, $userId);
     }
 
     public static function jql(string $key): string

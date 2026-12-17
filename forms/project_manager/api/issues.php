@@ -49,7 +49,7 @@ try {
     if ($currentUserId < 1) {
         throw new RuntimeException('Не удалось определить пользователя Битрикс24.');
     }
-    $catalog = JiraProjects::active();
+    $catalog = JiraProjects::active($currentUserId);
     if ($project !== 'all' && !isset($catalog[$project])) {
         throw new InvalidArgumentException('Неизвестный проект.');
     }
@@ -60,9 +60,22 @@ try {
             throw new InvalidArgumentException('Сессия истекла. Обновите страницу.');
         }
         $action = $input['action'] ?? '';
-        if (in_array($action, ['addJiraProject', 'removeJiraProject'], true)) {
-            if (!$USER->IsAdmin() || !function_exists('bitrix_sessid')) {
-                throw new RuntimeException('Управлять проектами Jira может только администратор.', 403);
+        if (in_array($action, ['addJiraProject', 'removeJiraProject', 'resetJiraProjects'], true)) {
+            if (!function_exists('bitrix_sessid')) {
+                throw new RuntimeException('Не удалось проверить сессию.', 403);
+            }
+            if ($action === 'resetJiraProjects') {
+                JiraProjects::resetPersonal($currentUserId);
+                echo '{"ok":true}';
+                exit;
+            }
+            $ownerId = $currentUserId;
+            if (($input['scope'] ?? 'personal') === 'default') {
+                if (!$USER->IsAdmin()) {
+                    throw new RuntimeException('Менять список по умолчанию может только администратор.', 403);
+                }
+                $ownerId = null;
+                $catalog = JiraProjects::active();
             }
             $key = JiraProjects::normalize((string) ($input['key'] ?? ''));
             $id = strtolower($key);
@@ -76,7 +89,7 @@ try {
             } else {
                 unset($catalog[$id]);
             }
-            JiraProjects::save($catalog);
+            JiraProjects::save($catalog, $ownerId);
             echo '{"ok":true}';
             exit;
         }

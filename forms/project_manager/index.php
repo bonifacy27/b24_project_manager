@@ -23,8 +23,9 @@ if (isset($APPLICATION)) {
 }
 
 require_once __DIR__ . '/src/JiraProjects.php';
-$jiraProjects = ProjectManager\JiraProjects::active();
-$canManageJira = isset($USER) && $USER->IsAdmin();
+$jiraUserId = isset($USER) && $USER->IsAuthorized() ? (int) $USER->GetID() : 0;
+$canManageJira = $jiraUserId > 0;
+$jiraProjects = ProjectManager\JiraProjects::active($jiraUserId ?: null);
 $today = new DateTimeImmutable('today');
 $weekWorkdays = static function (DateTimeImmutable $monday): string {
     $dates = [];
@@ -114,12 +115,37 @@ $nextYear = $today->modify('+1 year')->format('Y');
 <dialog id="jiraDialog" aria-labelledby="jiraTitle">
   <button type="button" class="modal-close" aria-label="Закрыть">×</button>
   <h2 id="jiraTitle">Проекты Jira</h2>
-  <p>Список общий для всех пользователей. Отключение сохранит заявки в Jira и связи с локальными проектами.</p>
-  <?php foreach ($jiraProjects as $settings): ?>
+  <?php
+    $lists = ['personal' => $jiraProjects];
+    if ($USER->IsAdmin()) {
+        $lists['default'] = ProjectManager\JiraProjects::active();
+    }
+  ?>
+  <?php if (isset($lists['default'])): ?>
+    <label>Список
+      <select id="jiraScope">
+        <option value="personal">Мои проекты</option>
+        <option value="default">По умолчанию для всех</option>
+      </select>
+    </label>
+  <?php endif ?>
+  <?php foreach ($lists as $scope => $list): ?>
+  <section data-scope="<?= $scope ?>" <?= $scope === 'default' ? 'hidden' : '' ?>>
+    <?php if ($scope === 'default'): ?>
+      <p>Изменения затронут пользователей без личного списка.</p>
+    <?php else: ?>
+      <p>Изменения видны только вам. Отключение сохранит заявки в Jira и локальные привязки.</p>
+      <?php if (ProjectManager\JiraProjects::personalKeys($jiraUserId) !== null): ?>
+        <button type="button" class="btn secondary" id="resetJira">Вернуть список по умолчанию</button>
+      <?php endif ?>
+    <?php endif ?>
+    <?php foreach ($list as $settings): ?>
     <div class="jira-row">
       <strong><?= $settings['key'] ?></strong>
       <button type="button" class="btn secondary" data-remove="<?= $settings['key'] ?>">Отключить</button>
     </div>
+    <?php endforeach ?>
+  </section>
   <?php endforeach ?>
   <form class="jira-row">
     <input required maxlength="40" name="key" placeholder="Ключ проекта Jira" aria-label="Ключ проекта Jira">
@@ -137,7 +163,7 @@ $nextYear = $today->modify('+1 year')->format('Y');
 <div class="modal-backdrop" id="reportModal" hidden><div class="modal report-modal" role="dialog" aria-modal="true" aria-labelledby="reportTitle"><button class="modal-close" type="button" aria-label="Закрыть">×</button><div class="modal-icon">↗</div><h2 id="reportTitle">Создать отчёт</h2><p class="report-help">Выберите тип отчёта.</p><form id="reportForm"><input type="hidden" name="sessid" value="<?= htmlspecialchars(function_exists('bitrix_sessid') ? bitrix_sessid() : '', ENT_QUOTES) ?>"><label>Тип отчёта<select name="reportType"><option value="weekly">Еженедельный</option><option value="monthly">Ежемесячный</option></select></label><div class="weekly-report-fields"><label>Отчётная неделя<input required type="week" name="completedWeek"></label><label>Планируемая неделя<input required type="week" name="plannedWeek"></label></div><div class="monthly-report-fields" hidden><label>Месяц отчёта<input type="month" name="reportMonth"></label></div><div class="form-error" role="alert" hidden></div><div class="modal-actions"><button type="button" class="btn secondary cancel">Отмена</button><button class="btn primary" type="submit">Скачать Excel</button></div></form></div></div>
 <div class="modal-backdrop" id="guideModal" hidden><div class="modal guide-modal" role="dialog" aria-modal="true" aria-labelledby="guideTitle"><button class="modal-close" type="button" aria-label="Закрыть руководство">×</button><div class="modal-icon">?</div><h2 id="guideTitle">Руководство пользователя</h2><div class="guide-content"><?php readfile(__DIR__ . '/user_guide.html'); ?></div></div></div>
   <div class="toast" id="toast"><span>✓</span><div><strong>Заявка создана</strong><small>Синхронизация с Jira запущена</small></div></div>
-<script src="/forms/project_manager/app.js?v=50"></script>
+<script src="/forms/project_manager/app.js?v=51"></script>
 <?php
 if (is_file($bitrixFooter)) {
     require $bitrixFooter;

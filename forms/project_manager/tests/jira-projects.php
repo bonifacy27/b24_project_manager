@@ -49,3 +49,39 @@ foreach (['', 'all', '12', 'A-B', 'ABC" OR "XYZ'] as $invalid) {
     }
 }
 echo "Jira projects OK\n";
+
+final class UserOptions
+{
+    private static array $values = [];
+
+    public static function GetOption($module, $name, $default, $id)
+    {
+        return self::$values[$id][$module][$name] ?? $default;
+    }
+
+    public static function SetOption($module, $name, $value, $common, $id): void
+    {
+        check(!$common);
+        self::$values[$id][$module][$name] = $value;
+    }
+
+    public static function DeleteOption($module, $name, $common, $id): void
+    {
+        check(!$common);
+        unset(self::$values[$id][$module][$name]);
+    }
+}
+
+class_alias(UserOptions::class, 'CUserOptions');
+check(JiraProjects::active(11) === $initial);
+JiraProjects::save([['key' => 'TEAM']], 11);
+check(array_keys(JiraProjects::active(11)) === ['team']);
+check(JiraProjects::active(22) === $initial);
+JiraProjects::save([], 22);
+JiraProjects::save([['key' => 'NEW']]);
+check(JiraProjects::active(22) === []);
+check(array_keys(JiraProjects::active(11)) === ['team']);
+JiraProjects::resetPersonal(11);
+check(JiraProjects::active(11) === JiraProjects::active());
+check(JiraProjects::active(22) === []);
+echo "Personal projects OK\n";

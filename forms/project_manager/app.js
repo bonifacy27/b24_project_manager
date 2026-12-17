@@ -493,14 +493,28 @@ const jiraDialog = document.querySelector('#jiraDialog');
 if (jiraDialog) {
   const addForm = jiraDialog.querySelector('form');
   const errorBox = jiraDialog.querySelector('[role="alert"]');
+  const scopeSelect = jiraDialog.querySelector('#jiraScope');
+  const currentScope = () => scopeSelect?.value || 'personal';
+  scopeSelect?.addEventListener('change', () => {
+    jiraDialog.querySelectorAll('[data-scope]').forEach(section => {
+      section.hidden = section.dataset.scope !== currentScope();
+    });
+    errorBox.hidden = true;
+    addForm.reset();
+  });
+  jiraDialog.querySelector('#resetJira')?.addEventListener('click', () => {
+    if (window.confirm('Удалить личный список и использовать проекты по умолчанию?')) {
+      changeProject('resetJiraProjects');
+    }
+  });
   async function changeProject(action, key) {
-    const controls = jiraDialog.querySelectorAll('button, input');
+    const controls = jiraDialog.querySelectorAll('button, input, select');
     controls.forEach(control => { control.disabled = true; });
     errorBox.hidden = true;
     try {
       const response = await fetch(apiUrl, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, key, sessid: metadataForm.elements.sessid.value })
+        body: JSON.stringify({ action, key, scope: currentScope(), sessid: metadataForm.elements.sessid.value })
       });
       const data = await readApiResponse(response);
       if (!response.ok || !data.ok) throw new Error(data.error || 'Не удалось изменить список проектов.');
@@ -519,7 +533,8 @@ if (jiraDialog) {
   });
   jiraDialog.querySelectorAll('[data-remove]').forEach(button => button.addEventListener('click', () => {
     const key = button.dataset.remove;
-    if (window.confirm(`Отключить ${key} для всех пользователей?`)) changeProject('removeJiraProject', key);
+    const target = currentScope() === 'default' ? 'из списка по умолчанию' : 'из моего списка';
+    if (window.confirm(`Убрать ${key} ${target}?`)) changeProject('removeJiraProject', key);
   }));
 }
 
